@@ -1,6 +1,6 @@
 # Translateer
 
-An unlimited free Google Translate API backed by a real browser session.
+A free Google Translate API with dictionary entries and pronunciation audio.
 
 > This service is provided to the public for **educational purposes only**.
 
@@ -19,20 +19,31 @@ text, and dictionary headwords when available:
 curl 'https://t.song.work/api?text=chien&from=fr&to=en&audio=true'
 ```
 
+For long text, send the same fields as a JSON body:
+
+```bash
+curl 'https://t.song.work/api' -H 'Content-Type: application/json' \
+  -d '{"text": "hello", "from": "en", "to": "zh-CN"}'
+```
+
 Visit <https://t.song.work/> to see more usage.
 
-This free demo is best-effort and does not collect any data.
+This free demo is best-effort. It never logs the text you translate and only
+keeps recent answers in memory.
 
 ## How It Works
 
-Translateer keeps one long-lived Google Translate page alive and executes
-browser-originated RPC requests from inside that page. Runtime requests do not
-scrape the UI; they reuse the page's live cookies and request context to fetch:
+Translateer calls the HTTP endpoints behind Google Translate directly. It needs
+no browser, cookies or API key.
 
-- translations
-- rich details such as examples, definitions, and translation groups
-- pronunciation audio
-- typo correction and autocomplete suggestions
+- One request returns the translation, typo correction, pronunciation and
+  dictionary data. For a dictionary word, two more fetch the entry of its
+  translation and autocomplete suggestions.
+- Only the translation is required. When anything else fails, it is left out and
+  the response is marked `"partial": true`.
+- Google limits requests per IP address, so identical requests are answered from
+  memory. While Google blocks the main endpoint, translations come from the one
+  its web page uses, without dictionary data and for up to 5,000 characters.
 
 ## Self-Hosted
 
@@ -73,6 +84,13 @@ See the markdown table below:
 | -------- | ----------------- | ------- |
 | `PORT`   | Port to listen on | `8999`  |
 
+### Development
+
+```bash
+deno task test       # offline
+deno task test:live  # asks Google
+```
+
 ## Response Shape
 
 The API returns a nested response shaped around the source side (`from`) and
@@ -82,20 +100,17 @@ target side (`to`):
 {
   "result": "dog",
   "from": {
-    "pronunciation": "ʃjɛ̃",
     "audio": "data:audio/mpeg;base64,...",
     "dictionary": {
       "headword": "chien",
-      "pronunciation": "ʃjɛ̃",
       "audio": "data:audio/mpeg;base64,...",
       "examples": ["..."],
       "definitions": {
         "noun": [{ "definition": "...", "example": "..." }]
       },
       "synonyms": {
-        "noun": [{ "labels": ["common"], "words": ["..."] }]
+        "noun": [{ "labels": ["informal"], "words": ["..."] }]
       },
-      "related": ["..."],
       "translations": {
         "noun": [
           {
@@ -121,20 +136,19 @@ target side (`to`):
 Notes:
 
 - `result` is always present.
-- `from.didYouMean`, `from.suggestions`, and `from.detectedLanguage` only
-  appear when Google returns them.
-- `from.audio`, `to.audio`, `from.dictionary.audio`, and
-  `to.dictionary.audio` only appear when `audio=true` and Google exposes a
-  matching speaker payload.
-- For long text, Translateer chunks the request to avoid Google-side
-  pagination. In that mode, the API returns the stitched `result` and a stable
-  `from.detectedLanguage` when all chunks agree, but does not merge audio or
-  dictionary metadata across chunks.
+- `partial` is `true` when some optional data could not be fetched, and absent
+  otherwise.
+- `from.detectedLanguage` only appears when `from` is `auto`.
+- `from.didYouMean` and `from.suggestions` only appear when Google returns them.
+- `to.gendered` holds the `masculine` and `feminine` translations when Google
+  offers both.
+- Audio fields only appear when `audio=true`, for text of up to 200 characters.
+- Errors return `{ "error": 1, "message": "..." }` with status 400 or 500.
 
 ## Raycast Extension
 
 An easy-to-use [Raycast](https://www.raycast.com) extension is provided. Check
-[songkeys/raycast-extension#Translateer](https://github.com/songkeys/raycast-extension#translateer)
+[songkeys/raycast-extensions#Translateer](https://github.com/songkeys/raycast-extensions#translateer)
 for more details.
 
 ![raycast-extension-preview](https://user-images.githubusercontent.com/22665058/142718320-871b0c71-7e30-422a-889d-51d0bc6dcf88.png)

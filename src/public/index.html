@@ -27,7 +27,8 @@
 			</h1>
 
 			<blockquote>
-				A free Google Translate API backed by a real browser session.
+				A free Google Translate API with dictionary entries and pronunciation
+				audio.
 			</blockquote>
 
 			<h2>Usage</h2>
@@ -107,11 +108,9 @@
 				them for the current request.
 			</p>
 			<blockquote>
-				Long text is translated in smaller chunks to avoid Google-side
-				pagination. In that mode, the API returns the stitched
-				<code>result</code> and, when stable across chunks,
-				<code>from.detectedLanguage</code>, but does not merge audio or
-				dictionary metadata across the full text.
+				Google limits requests per IP address. While it blocks the main
+				endpoint, responses come without dictionary data and are marked
+				<code>partial</code>.
 			</blockquote>
 			<table>
 				<thead>
@@ -128,8 +127,13 @@
 						<td>The translated text.</td>
 					</tr>
 					<tr>
+						<td><code>partial</code></td>
+						<td>boolean?</td>
+						<td>True when some optional data could not be fetched.</td>
+					</tr>
+					<tr>
 						<td><code>from</code></td>
-						<td>object?</td>
+						<td>object</td>
 						<td>Source-side metadata.</td>
 					</tr>
 					<tr>
@@ -208,11 +212,6 @@
 						</td>
 					</tr>
 					<tr>
-						<td><code>from.dictionary.related[]</code></td>
-						<td>string[]?</td>
-						<td>Related words from Google’s <code>See also</code> section.</td>
-					</tr>
-					<tr>
 						<td>
 							<code>from.dictionary.definitions.&lt;partOfSpeech&gt;[]</code>
 						</td>
@@ -235,13 +234,13 @@
 						<td>object[]</td>
 						<td>
 							Entries with <code>translation</code>,
-							<code>reversedTranslations</code>, and
+							<code>reversedTranslations</code>, and optional
 							<code>frequency</code>.
 						</td>
 					</tr>
 					<tr>
 						<td><code>to</code></td>
-						<td>object?</td>
+						<td>object</td>
 						<td>Target-side metadata.</td>
 					</tr>
 					<tr>
@@ -250,6 +249,14 @@
 						<td>
 							Pronunciation of the translated text when Google returns it
 							outside the dictionary card.
+						</td>
+					</tr>
+					<tr>
+						<td><code>to.gendered</code></td>
+						<td>object?</td>
+						<td>
+							<code>masculine</code> and <code>feminine</code> translations when
+							Google offers both.
 						</td>
 					</tr>
 					<tr>
@@ -301,11 +308,6 @@
 						</td>
 					</tr>
 					<tr>
-						<td><code>to.dictionary.related[]</code></td>
-						<td>string[]?</td>
-						<td>Related words from Google’s <code>See also</code> section.</td>
-					</tr>
-					<tr>
 						<td>
 							<code>to.dictionary.definitions.&lt;partOfSpeech&gt;[]</code>
 						</td>
@@ -328,7 +330,7 @@
 						<td>object[]</td>
 						<td>
 							Entries with <code>translation</code>,
-							<code>reversedTranslations</code>, and
+							<code>reversedTranslations</code>, and optional
 							<code>frequency</code>.
 						</td>
 					</tr>

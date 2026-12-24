@@ -1,22 +1,15 @@
-FROM denoland/deno:latest
-
-RUN apt-get update && apt-get install -y \
-    wget \
-    gnupg \
-    ca-certificates \
-    apt-transport-https \
-    chromium \
-    chromium-driver \
-    xvfb \
-    && rm -rf /var/lib/apt/lists/*
-
-ENV CHROME_BIN=/usr/bin/chromium
+FROM denoland/deno:alpine-2.9.10
 
 WORKDIR /app
 
-COPY . .
+COPY deno.json deno.lock ./
+COPY src ./src
 
-RUN deno install
+RUN deno cache --frozen src/app.ts
 
-# Run the app
-CMD ["deno", "run", "-A", "src/app.ts"]
+USER deno
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
+	CMD wget -qO /dev/null "http://127.0.0.1:${PORT:-8999}/"
+
+CMD ["deno", "task", "start"]
