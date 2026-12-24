@@ -6,7 +6,7 @@ const publicDir = fromFileUrl(new URL("./public", import.meta.url));
 
 const readOptions = async (req: Request) => {
 	const query = Object.fromEntries(new URL(req.url).searchParams);
-	const body = req.method === "POST" ? await req.json() : {};
+	const body = await req.json().catch(() => ({})); // optional
 	const { text, from = "auto", to = "zh-CN", audio } = { ...query, ...body };
 	if (!text.trim()) return undefined;
 	return { text, from, to, audio: audio === true || audio === "true" };
