@@ -102,6 +102,15 @@
 					here</a>.
 			</blockquote>
 
+			<h3>Limits</h3>
+			<p>
+				Each IP address gets 60 new translations per 10 minutes. After that, the
+				API returns <code>429</code>. Repeated requests are answered from memory
+				and do not count. While Google blocks this server, the API returns
+				<code>503</code>. Both come with a <code>Retry-After</code> header.
+			</p>
+			<p>To translate more, host it yourself. See the source code below.</p>
+
 			<h2>Response Fields</h2>
 			<p>
 				Paths use dot notation. Optional fields only appear when Google returns

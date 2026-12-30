@@ -1,6 +1,7 @@
 import { serveDir } from "@std/http/file-server";
 import { fromFileUrl } from "@std/path";
-import { translate } from "./translate.ts";
+import { BlockedError } from "./google.ts";
+import { LimitError, translate } from "./translate.ts";
 
 const publicDir = fromFileUrl(new URL("./public", import.meta.url));
 
@@ -12,8 +13,14 @@ const readOptions = async (req: Request) => {
 	return { text, from, to, audio: audio === true || audio === "true" };
 };
 
-const failure = (status: number, message: string) =>
-	Response.json({ error: 1, message }, { status });
+const failure = (status: number, message: string, retryAt?: number) => {
+	const response = Response.json({ error: 1, message }, { status });
+	if (retryAt !== undefined) {
+		const seconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
+		response.headers.set("retry-after", String(seconds));
+	}
+	return response;
+};
 
 const api = async (req: Request) => {
 	const options = await readOptions(req).catch(() => undefined);
@@ -30,7 +37,9 @@ const api = async (req: Request) => {
 		);
 
 	try {
-		const result = await translate(options);
+		// Only Cloudflare sets this. Without it, clients are not limited.
+		const client = req.headers.get("cf-connecting-ip");
+		const result = await translate(options, client);
 		log(result.partial ? "partial" : "ok");
 		const cacheControl = result.partial ? "no-store" : "public, max-age=86400";
 		return Response.json(result, {
@@ -39,6 +48,12 @@ const api = async (req: Request) => {
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		log(`failed: ${message}`);
+		if (error instanceof LimitError) {
+			return failure(429, message, error.retryAt);
+		}
+		if (error instanceof BlockedError) {
+			return failure(503, message, error.retryAt);
+		}
 		return failure(500, message);
 	}
 };

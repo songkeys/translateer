@@ -14,11 +14,35 @@ const PARTIAL_TTL_MS = 10 * 60_000;
 type Cached = { answer: ReturnType<typeof askGoogle>; expires: number };
 const cache = new Map<string, Cached>();
 
+const WINDOW_MS = 10 * 60_000;
+const MAX_PER_CLIENT = 60;
+const asked = new Map<string, number>();
+let windowEnds = 0;
+
+/** The client used up its share and gets a new one at `retryAt`. */
+export class LimitError extends Error {
+	constructor(readonly retryAt: number) {
+		super(`limited to ${MAX_PER_CLIENT} new translations per 10 minutes`);
+	}
+}
+
+/** Keeps one client from using up what Google allows for everyone. */
+const countAgainst = (client: string) => {
+	if (Date.now() >= windowEnds) {
+		asked.clear();
+		windowEnds = Date.now() + WINDOW_MS;
+	}
+	const count = asked.get(client) ?? 0;
+	if (count >= MAX_PER_CLIENT) throw new LimitError(windowEnds);
+	asked.set(client, count + 1);
+};
+
 /** Google limits requests per IP, so identical requests share one answer. */
-export const translate = (options: Options) => {
+export const translate = async (options: Options, client?: string | null) => {
 	const key = JSON.stringify(options);
 	const cached = cache.get(key);
-	if (cached && Date.now() < cached.expires) return cached.answer;
+	if (cached && Date.now() < cached.expires) return await cached.answer;
+	if (client) countAgainst(client);
 
 	const entry: Cached = { answer: askGoogle(options), expires: Infinity };
 	cache.set(key, entry);
@@ -26,7 +50,7 @@ export const translate = (options: Options) => {
 	entry.answer.then(({ partial }) => {
 		if (partial) entry.expires = Date.now() + PARTIAL_TTL_MS;
 	}, () => cache.delete(key));
-	return entry.answer;
+	return await entry.answer;
 };
 
 const askGoogle = async ({ text, from, to, audio }: Options) => {

@@ -29,7 +29,8 @@ curl 'https://t.song.work/api' -H 'Content-Type: application/json' \
 Visit <https://t.song.work/> to see more usage.
 
 This free demo is best-effort. It never logs the text you translate and only
-keeps recent answers in memory.
+keeps recent answers in memory. Each IP address gets 60 new translations per 10
+minutes; to translate more, host it yourself.
 
 ## How It Works
 
@@ -44,6 +45,11 @@ no browser, cookies or API key.
 - Google limits requests per IP address, so identical requests are answered from
   memory. While Google blocks the main endpoint, translations come from the one
   its web page uses, without dictionary data and for up to 5,000 characters.
+- Google lifts a block only after the requests stop, so a blocked endpoint is left
+  alone for an hour. While both are blocked, the API returns 503.
+- Behind Cloudflare, each client IP address gets 60 new translations per 10
+  minutes, so one client cannot use up Google's limit for everyone. Answers from
+  memory do not count.
 
 ## Self-Hosted
 
@@ -143,7 +149,8 @@ Notes:
 - `to.gendered` holds the `masculine` and `feminine` translations when Google
   offers both.
 - Audio fields only appear when `audio=true`, for text of up to 200 characters.
-- Errors return `{ "error": 1, "message": "..." }` with status 400 or 500.
+- Errors return `{ "error": 1, "message": "..." }` with status 400, 429, 500 or
+  503. A 429 or 503 comes with a `Retry-After` header.
 
 ## Raycast Extension
 
