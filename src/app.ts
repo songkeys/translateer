@@ -13,12 +13,10 @@ const readOptions = async (req: Request) => {
 	return { text, from, to, audio: audio === true || audio === "true" };
 };
 
-const failure = (status: number, message: string, retryAt?: number) => {
+const failure = (status: number, message: string, retryAt = 0) => {
 	const response = Response.json({ error: 1, message }, { status });
-	if (retryAt !== undefined) {
-		const seconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
-		response.headers.set("retry-after", String(seconds));
-	}
+	const seconds = Math.ceil((retryAt - Date.now()) / 1000);
+	if (seconds > 0) response.headers.set("retry-after", String(seconds));
 	return response;
 };
 
