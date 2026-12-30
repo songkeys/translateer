@@ -1,8 +1,9 @@
 import { assertEquals, assertExists, assertRejects } from "@std/assert";
 import { FakeTime } from "@std/testing/time";
-import { lookupFallback } from "../src/google.ts";
-import { translate } from "../src/translate.ts";
+import { BlockedError, lookupFallback } from "../src/google.ts";
+import { LimitError, translate } from "../src/translate.ts";
 
+const HOUR = 60 * 60_000;
 const options = { from: "en", to: "zh-CN", audio: false };
 
 /** Replaces fetch: `answer` gets the URL and returns a body, or a status to fail with. */
@@ -44,7 +45,6 @@ Deno.test("keeps every sentence, line break and tag", () =>
 	}));
 
 Deno.test("when throttled, uses the web RPC and leaves the main endpoint alone", async () => {
-	const HOUR = 60 * 60_000;
 	using time = new FakeTime(0);
 	let mainCalls = 0;
 	const ask = async (text: string) => {
@@ -60,10 +60,52 @@ Deno.test("when throttled, uses the web RPC and leaves the main endpoint alone",
 		time.tick(HOUR);
 		assertEquals(await ask("Hi there."), ["你好", true, 2]);
 		time.tick(HOUR);
-		assertEquals(await ask("Hi there."), ["你好", true, 2]);
-		time.tick(HOUR);
 		assertEquals(await ask("Hi there."), ["你好", true, 3]);
 	});
+});
+
+Deno.test("when both endpoints are blocked, asks neither for an hour", async () => {
+	const start = 24 * HOUR;
+	using time = new FakeTime(start);
+	let calls = 0;
+	let blocked = true;
+	await withGoogle(() => {
+		calls++;
+		return blocked ? 429 : { src: "en", sentences: [{ trans: "早。" }] };
+	}, async () => {
+		const ask = () => translate({ ...options, text: "Morning." });
+		const { retryAt } = await assertRejects(ask, BlockedError);
+		assertEquals([retryAt, calls], [start + HOUR, 2]);
+		time.tick(HOUR - 1);
+		await assertRejects(ask, BlockedError);
+		assertEquals(calls, 2);
+		blocked = false;
+		time.tick(1);
+		assertEquals([(await ask()).result, calls], ["早。", 3]);
+	});
+});
+
+Deno.test("one client cannot use up Google's limit for everyone", async () => {
+	const start = 48 * HOUR;
+	using time = new FakeTime(start);
+	await withGoogle(
+		() => ({ src: "en", sentences: [{ trans: "好。" }] }),
+		async () => {
+			const ask = (text: string, client?: string) =>
+				translate({ ...options, text }, client);
+			for (let i = 1; i <= 60; i++) await ask(`Line ${i}.`, "bulk");
+			const { retryAt } = await assertRejects(
+				() => ask("Line 61.", "bulk"),
+				LimitError,
+			);
+			assertEquals(retryAt, start + HOUR / 6);
+			await ask("Line 1.", "bulk"); // from memory
+			await ask("Line 61.", "other");
+			await ask("Line 62."); // not behind Cloudflare
+			time.tick(HOUR / 6);
+			await ask("Line 63.", "bulk");
+		},
+	);
 });
 
 Deno.test("the web RPC keeps spaces between sentences and prefers masculine forms", async () => {

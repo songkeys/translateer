@@ -4,11 +4,10 @@ const API = "https://translate.googleapis.com";
 const TIMEOUT_MS = 10_000;
 const MAX_SPEECH_LENGTH = 200;
 
-// Google blocks an IP that sends too much. A block outlasts an hour of silence and
-// ends "shortly after those requests stop", so each 429 doubles the pause.
-const HOUR_MS = 60 * 60_000;
-let pauseMs = HOUR_MS;
-let blockedUntil = 0;
+// Google blocks an IP that sends too much, separately for each endpoint, and says the
+// block ends "shortly after those requests stop". So a 429 pauses it for an hour.
+const PAUSE_MS = 60 * 60_000;
+const pausedUntil = { lookup: 0, rpc: 0 };
 
 // Google answers 429 to the HTTP/2 fingerprint of recent Deno releases.
 const http1 = Deno.createHttpClient({ http2: false });
@@ -54,6 +53,13 @@ export class GoogleError extends Error {
 	}
 }
 
+/** Google is blocking this server and will not be asked before `retryAt`. */
+export class BlockedError extends Error {
+	constructor(readonly retryAt: number) {
+		super("Google is blocking this server, try again later");
+	}
+}
+
 const request = async (url: string, form?: Record<string, string>) => {
 	const response = await fetch(url, {
 		client: http1,
@@ -67,13 +73,29 @@ const request = async (url: string, form?: Record<string, string>) => {
 	return response;
 };
 
+const requestUnlessPaused = async (
+	endpoint: keyof typeof pausedUntil,
+	url: string,
+	form: Record<string, string>,
+) => {
+	if (Date.now() >= pausedUntil[endpoint]) {
+		try {
+			return await request(url, form);
+		} catch (error) {
+			if (!(error instanceof GoogleError) || error.status !== 429) throw error;
+			pausedUntil[endpoint] = Date.now() + PAUSE_MS;
+			console.warn(`Google blocked ${endpoint}, leaving it alone for an hour`);
+		}
+	}
+	throw new BlockedError(Math.min(...Object.values(pausedUntil)));
+};
+
 /** Translation, transliteration, spelling and dictionary data in one call. */
 export const lookup = async (
 	text: string,
 	from: string,
 	to: string,
 ): Promise<Lookup> => {
-	if (Date.now() < blockedUntil) throw new GoogleError(429);
 	const query = new URLSearchParams({
 		client: "gtx",
 		dj: "1", // named JSON fields instead of positional arrays
@@ -84,16 +106,11 @@ export const lookup = async (
 	for (const part of ["t", "rm", "qca", "bd", "md", "ex", "ss", "gt"]) {
 		query.append("dt", part);
 	}
-	const response = await request(`${API}/translate_a/single?${query}`, {
-		q: text,
-	}).catch((error) => {
-		if (error.status === 429 && Date.now() >= blockedUntil) {
-			blockedUntil = Date.now() + pauseMs;
-			pauseMs = Math.min(pauseMs * 2, 24 * HOUR_MS);
-		}
-		throw error;
-	});
-	pauseMs = HOUR_MS;
+	const response = await requestUnlessPaused(
+		"lookup",
+		`${API}/translate_a/single?${query}`,
+		{ q: text },
+	);
 	return await response.json();
 };
 
@@ -110,7 +127,8 @@ export const speak = async (text: string, lang: string) => {
  * separate rate limit, so it still answers when `lookup` is being throttled.
  */
 const rpc = async (id: string, args: unknown[]) => {
-	const response = await request(
+	const response = await requestUnlessPaused(
+		"rpc",
 		`https://translate.google.com/_/TranslateWebserverUi/data/batchexecute?rpcids=${id}&rt=c`,
 		{ "f.req": JSON.stringify([[[id, JSON.stringify(args)]]]) },
 	);
